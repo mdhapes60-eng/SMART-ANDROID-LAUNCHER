@@ -1,6 +1,7 @@
 package com.smartlauncher.ai
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -16,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -24,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
@@ -32,10 +35,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,15 +52,23 @@ import java.util.Date
 import java.util.Locale
 
 private data class AppEntry(val label: String, val packageName: String)
-private data class LauncherTheme(val name: String, val colors: List<Color>)
+private data class LauncherTheme(
+    val name: String,
+    val subtitle: String,
+    val colors: List<Color>,
+    val accent: Color,
+    val muted: Color,
+    val font: FontFamily,
+    val radius: Int,
+    val layout: String,
+    val lightStatusIcons: Boolean = false
+)
 
 private val launcherThemes = listOf(
-    LauncherTheme("Cyber Blue", listOf(Color(0xFF061326), Color(0xFF101C3A), Color(0xFF251447))),
-    LauncherTheme("Emerald", listOf(Color(0xFF061D1A), Color(0xFF0C3B35), Color(0xFF102A40))),
-    LauncherTheme("Royal Violet", listOf(Color(0xFF170D2C), Color(0xFF30205A), Color(0xFF171B3D))),
-    LauncherTheme("Crimson", listOf(Color(0xFF210D18), Color(0xFF4A172C), Color(0xFF17152F))),
-    LauncherTheme("Midnight", listOf(Color(0xFF05070D), Color(0xFF151923), Color(0xFF252B38))),
-    LauncherTheme("Arctic", listOf(Color(0xFF102334), Color(0xFF16445A), Color(0xFF1B3152)))
+    LauncherTheme("Cyberpunk 3D", "NEON • DEPTH • FUTURE", listOf(Color(0xFF050B1C), Color(0xFF101C43), Color(0xFF29104A)), Color(0xFF54E8FF), Color(0xFF9CB8E8), FontFamily.Monospace, 24, "cyber"),
+    LauncherTheme("Luxury Premium", "TIMELESS • REFINED • GOLD", listOf(Color(0xFF090909), Color(0xFF211B13), Color(0xFF100F0D)), Color(0xFFD8B56D), Color(0xFFC6BDAE), FontFamily.Serif, 18, "luxury"),
+    LauncherTheme("Glassmorphism", "SOFT • TRANSLUCENT • CLEAR", listOf(Color(0xFF10243A), Color(0xFF385C79), Color(0xFF182D4A)), Color(0xFFB9F2FF), Color(0xFFD5E8F3), FontFamily.SansSerif, 30, "glass"),
+    LauncherTheme("Neon Galaxy", "COSMIC • VIOLET • GLOW", listOf(Color(0xFF09051E), Color(0xFF28104D), Color(0xFF080D2C)), Color(0xFFC99BFF), Color(0xFFB9A9E8), FontFamily.SansSerif, 26, "galaxy")
 )
 
 class MainActivity : ComponentActivity() {
@@ -67,6 +81,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LauncherHome() {
     val context = LocalContext.current
+    val view = LocalView.current
+    val activity = context as? Activity
     val prefs = remember { context.getSharedPreferences("launcher_v2", 0) }
     var apps by remember { mutableStateOf(emptyList<AppEntry>()) }
     var query by remember { mutableStateOf("") }
@@ -85,16 +101,13 @@ private fun LauncherHome() {
     LaunchedEffect(Unit) {
         val pm = context.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        apps = pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
-            .mapNotNull { item ->
-                val label = item.loadLabel(pm)?.toString() ?: return@mapNotNull null
-                AppEntry(label, item.activityInfo.packageName)
-            }.distinctBy { it.packageName }.sortedBy { it.label.lowercase(Locale.getDefault()) }
-        val packs = listOf("org.adw.launcher.THEMES", "com.novalauncher.THEME")
-            .flatMap { action -> pm.queryIntentActivities(Intent(action), PackageManager.MATCH_ALL).map { it.activityInfo.packageName } }
-            .distinct()
-        installedIconPacks = packs
-        packStatus = if (packs.isEmpty()) "কোনো compatible ADW/Nova icon pack পাওয়া যায়নি" else "${packs.size}টি compatible icon pack পাওয়া গেছে"
+        apps = pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL).mapNotNull { item ->
+            val label = item.loadLabel(pm)?.toString() ?: return@mapNotNull null
+            AppEntry(label, item.activityInfo.packageName)
+        }.distinctBy { it.packageName }.sortedBy { it.label.lowercase(Locale.getDefault()) }
+        installedIconPacks = listOf("org.adw.launcher.THEMES", "com.novalauncher.THEME")
+            .flatMap { action -> pm.queryIntentActivities(Intent(action), PackageManager.MATCH_ALL).map { it.activityInfo.packageName } }.distinct()
+        packStatus = if (installedIconPacks.isEmpty()) "কোনো compatible ADW/Nova icon pack পাওয়া যায়নি" else "${installedIconPacks.size}টি compatible pack পাওয়া গেছে"
     }
 
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -103,46 +116,68 @@ private fun LauncherHome() {
             val match = apps.firstOrNull { it.label.contains(phrase, true) || phrase.contains(it.label, true) }
             if (match != null) context.packageManager.getLaunchIntentForPackage(match.packageName)?.let(context::startActivity)
             else voiceText = localAssistantReply(phrase)
-        })
-        else voiceText = "ভয়েস সার্চের জন্য Microphone permission প্রয়োজন।"
+        }) else voiceText = "ভয়েস সার্চের জন্য Microphone permission প্রয়োজন।"
     }
-
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            val target = prefs.getString("editing_package", null)
-            if (target != null) {
+            prefs.getString("editing_package", null)?.let { target ->
                 prefs.edit().putString("icon:$target", uri.toString()).apply()
                 customIcons = customIcons + (target to uri.toString())
             }
         }
     }
 
-    val colors = launcherThemes[selectedTheme].colors
-    val background = Brush.verticalGradient(colors)
-    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF72D7FF), secondary = Color(0xFFB69CFF))) {
+    val theme = launcherThemes[selectedTheme]
+    val isGlass = theme.layout == "glass"
+    val cardColor = if (isGlass) Color.White.copy(alpha = .13f) else Color.Black.copy(alpha = if (theme.layout == "luxury") .32f else .22f)
+    val background = Brush.linearGradient(theme.colors)
+
+    SideEffect {
+        activity?.window?.let { window ->
+            window.statusBarColor = theme.colors.first().toArgbCompat()
+            window.navigationBarColor = theme.colors.last().toArgbCompat()
+            @Suppress("DEPRECATION")
+            view.systemUiVisibility = if (theme.lightStatusIcons) android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = theme.accent, secondary = theme.muted)) {
         Box(Modifier.fillMaxSize().background(background)) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("SMART", color = Color(0xFF9DE7FF), fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
+            if (theme.layout == "galaxy") {
+                Box(Modifier.align(Alignment.TopEnd).size(240.dp).background(Brush.radialGradient(listOf(theme.accent.copy(alpha = .23f), Color.Transparent)), CircleShape))
+                Box(Modifier.align(Alignment.BottomStart).size(210.dp).background(Brush.radialGradient(listOf(Color(0xFF4B3BFF).copy(alpha = .20f), Color.Transparent)), CircleShape))
+            }
+            Column(Modifier.fillMaxSize().padding(horizontal = if (theme.layout == "luxury") 24.dp else 18.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text(if (theme.layout == "luxury") "SMART LAUNCHER" else "SMART", color = theme.accent, fontWeight = FontWeight.Bold, letterSpacing = if (theme.layout == "luxury") 1.sp else 4.sp, fontFamily = theme.font)
+                        Text(theme.subtitle, color = theme.muted, fontSize = 8.sp, letterSpacing = 1.3.sp, fontFamily = theme.font)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("2.0 AI", color = Color(0xFFB9C9E8), letterSpacing = 2.sp)
-                        IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Settings", tint = Color.White) }
+                        IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Palette, "Themes", tint = theme.accent) }
+                        IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Settings", tint = theme.muted) }
                     }
                 }
-                Spacer(Modifier.height(22.dp))
-                Text(SimpleDateFormat("EEEE, dd MMMM", Locale.getDefault()).format(Date()), color = Color(0xFFB8C9E8))
-                Text(SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date()), color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Light)
-                Text("YOUR PERSONAL AI LAUNCHER", color = Color(0xFF80DFFF), fontSize = 10.sp, letterSpacing = 3.sp)
+
+                Spacer(Modifier.height(if (theme.layout == "luxury") 34.dp else 22.dp))
+                if (theme.layout == "luxury") {
+                    Text(SimpleDateFormat("EEEE • dd MMMM", Locale.getDefault()).format(Date()).uppercase(), color = theme.muted, fontSize = 10.sp, letterSpacing = 2.sp, fontFamily = theme.font)
+                    Text(SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date()), color = theme.accent, fontSize = 64.sp, fontWeight = FontWeight.Light, fontFamily = theme.font)
+                    Text("A MORE REFINED HOME", color = theme.muted, fontSize = 9.sp, letterSpacing = 3.sp)
+                } else {
+                    Text(SimpleDateFormat("EEEE, dd MMMM", Locale.getDefault()).format(Date()), color = theme.muted, fontFamily = theme.font)
+                    Text(SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date()), color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Light, fontFamily = theme.font)
+                    Text(when (theme.layout) { "cyber" -> "SYSTEM ONLINE • AI INTERFACE"; "glass" -> "A CLEARER WAY TO CONNECT"; else -> "EXPLORE YOUR UNIVERSE" }, color = theme.accent, fontSize = 9.sp, letterSpacing = 2.sp, fontFamily = theme.font)
+                }
+
                 Spacer(Modifier.height(18.dp))
                 Box(
-                    Modifier.size(112.dp).background(Brush.radialGradient(listOf(Color(0xFF65D9FF), Color(0xFF6953B8), Color.Transparent)), CircleShape)
+                    Modifier.size(if (theme.layout == "cyber") 126.dp else 104.dp)
+                        .background(Brush.radialGradient(listOf(theme.accent.copy(alpha = .95f), theme.accent.copy(alpha = .20f), Color.Transparent)), CircleShape)
+                        .border(1.dp, theme.accent.copy(alpha = .55f), CircleShape)
                         .clickable {
-                            voiceDialog = true
-                            voiceText = "শুনছি…"
+                            voiceDialog = true; voiceText = "শুনছি…"
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                 startListening(context, { voiceText = it }, { listening = it }, { phrase ->
                                     voiceText = phrase
@@ -151,100 +186,85 @@ private fun LauncherHome() {
                                     else voiceText = localAssistantReply(phrase)
                                 })
                             } else permissionRequest.launch(Manifest.permission.RECORD_AUDIO)
-                        },
-                    contentAlignment = Alignment.Center
+                        }, contentAlignment = Alignment.Center
                 ) { Icon(Icons.Default.Mic, "Voice Assistant", tint = Color.White, modifier = Modifier.size(38.dp)) }
-                Text("TAP TO TALK • PRIVATE VOICE UI", color = Color(0xFFB9C9E8), fontSize = 9.sp, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Search apps…") }, leadingIcon = { Icon(Icons.Default.Search, null) },
-                    singleLine = true, shape = RoundedCornerShape(26.dp)
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (drawer) "ALL APPLICATIONS" else "QUICK ACCESS", color = Color.White, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
-                    TextButton(onClick = { drawer = !drawer }) { Text(if (drawer) "Home" else "All apps") }
+                Text("TAP TO TALK • PRIVATE VOICE UI", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.3.sp)
+                Spacer(Modifier.height(18.dp))
+
+                Surface(color = cardColor, shape = RoundedCornerShape(theme.radius.dp), border = androidx.compose.foundation.BorderStroke(1.dp, theme.accent.copy(alpha = .22f)), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Search apps…", color = theme.muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = theme.accent) }, singleLine = true, shape = RoundedCornerShape(theme.radius.dp), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = theme.accent, unfocusedBorderColor = Color.Transparent, cursorColor = theme.accent))
                 }
-                val filtered = apps.filter { it.label.contains(query, true) }
-                val visible = if (drawer || query.isNotBlank()) filtered else filtered.take(8)
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4), modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(visible, key = { it.packageName }) { app ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
-                            context.packageManager.getLaunchIntentForPackage(app.packageName)?.let(context::startActivity)
-                        }.padding(3.dp)) {
-                            AppIcon(app, customIcons[app.packageName], iconSize)
-                            Spacer(Modifier.height(5.dp))
-                            Text(app.label, color = Color.White, fontSize = 10.sp, maxLines = 1)
-                            if (drawer) Text("Edit icon", color = Color(0xFF8FDFFF), fontSize = 8.sp, modifier = Modifier.clickable {
-                                prefs.edit().putString("editing_package", app.packageName).apply()
-                                pickIcon.launch(arrayOf("image/*"))
-                            })
+                Spacer(Modifier.height(14.dp))
+                Surface(color = cardColor, shape = RoundedCornerShape(theme.radius.dp), border = androidx.compose.foundation.BorderStroke(1.dp, theme.accent.copy(alpha = .16f)), modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    Column(Modifier.fillMaxSize().padding(12.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(if (drawer || query.isNotBlank()) "APPLICATION LIBRARY" else if (theme.layout == "luxury") "FAVOURITES" else "QUICK ACCESS", color = theme.accent, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, fontFamily = theme.font)
+                            TextButton(onClick = { drawer = !drawer }) { Text(if (drawer) "HOME" else "ALL APPS", color = theme.accent, fontFamily = theme.font) }
+                        }
+                        val filtered = apps.filter { it.label.contains(query, true) }
+                        val visible = if (drawer || query.isNotBlank()) filtered else filtered.take(if (theme.layout == "luxury") 6 else 8)
+                        LazyVerticalGrid(columns = GridCells.Fixed(if (theme.layout == "luxury") 3 else 4), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(visible, key = { it.packageName }) { app ->
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { context.packageManager.getLaunchIntentForPackage(app.packageName)?.let(context::startActivity) }.padding(4.dp)) {
+                                    AppIcon(app, customIcons[app.packageName], iconSize)
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(app.label, color = Color.White, fontSize = 10.sp, maxLines = 1, fontFamily = theme.font)
+                                    if (drawer) Text("EDIT ICON", color = theme.accent, fontSize = 8.sp, modifier = Modifier.clickable { prefs.edit().putString("editing_package", app.packageName).apply(); pickIcon.launch(arrayOf("image/*")) })
+                                }
+                            }
                         }
                     }
                 }
-                Text("SMART • SIMPLE • YOURS", color = Color(0xFF8195B9), fontSize = 9.sp, letterSpacing = 2.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("SMART • SIMPLE • YOURS", color = theme.muted, fontSize = 8.sp, letterSpacing = 2.sp, fontFamily = theme.font)
             }
 
             if (voiceDialog) {
-                AlertDialog(
-                    onDismissRequest = { voiceDialog = false },
-                    containerColor = Color(0xFF111B35),
-                    title = { Text("ALO-STYLE VOICE ASSISTANT", color = Color.White) },
-                    text = { Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Mic, null, tint = Color(0xFF79DFFF), modifier = Modifier.size(42.dp))
-                        Text(if (listening) "এখন বলুন…" else voiceText, color = Color(0xFFD5E5FF))
-                        Text(voiceText, color = Color(0xFF91A8CE), fontSize = 12.sp)
-                    } },
-                    confirmButton = { TextButton(onClick = { voiceDialog = false }) { Text("বন্ধ করুন") } }
-                )
+                AlertDialog(onDismissRequest = { voiceDialog = false }, containerColor = theme.colors.first(), title = { Text("VOICE ASSISTANT", color = theme.accent, fontFamily = theme.font) }, text = { Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Mic, null, tint = theme.accent, modifier = Modifier.size(42.dp))
+                    Text(if (listening) "এখন বলুন…" else voiceText, color = Color.White)
+                    Text(voiceText, color = theme.muted, fontSize = 12.sp)
+                } }, confirmButton = { TextButton(onClick = { voiceDialog = false }) { Text("CLOSE", color = theme.accent) } })
             }
 
             if (showSettings) {
-                AlertDialog(
-                    onDismissRequest = { showSettings = false },
-                    containerColor = Color(0xFF111B35),
-                    title = { Text("Launcher Studio", color = Color.White) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Premium Themes", color = Color(0xFF8FE1FF), fontWeight = FontWeight.Bold)
-                            launcherThemes.forEachIndexed { index, theme ->
-                                Row(Modifier.fillMaxWidth().clickable {
-                                    selectedTheme = index; prefs.edit().putInt("theme", index).apply()
-                                }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(28.dp).background(Brush.horizontalGradient(theme.colors), CircleShape))
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(theme.name, color = Color.White, modifier = Modifier.weight(1f))
-                                    RadioButton(selected = selectedTheme == index, onClick = {
-                                        selectedTheme = index; prefs.edit().putInt("theme", index).apply()
-                                    })
-                                }
+                AlertDialog(onDismissRequest = { showSettings = false }, containerColor = theme.colors.first(), title = { Text("DYNAMIC THEME STUDIO", color = theme.accent, fontFamily = theme.font) }, text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.AutoAwesome, null, tint = theme.accent)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text("Adaptive Style Engine", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("সময় ও পছন্দ অনুযায়ী থিম সাজেস্ট করে", color = theme.muted, fontSize = 10.sp)
                             }
-                            Divider(color = Color.White.copy(alpha = .15f))
-                            Text("App icon size: ${iconSize}dp", color = Color.White)
-                            Slider(value = iconSize.toFloat(), onValueChange = { iconSize = it.toInt() }, valueRange = 42f..76f,
-                                onValueChangeFinished = { prefs.edit().putInt("icon_size", iconSize).apply() })
-                            Text("Icon Packs", color = Color(0xFF8FE1FF), fontWeight = FontWeight.Bold)
-                            Text(packStatus, color = Color.LightGray, fontSize = 12.sp)
-                            installedIconPacks.forEach { pack ->
-                                Row(Modifier.fillMaxWidth().clickable {
-                                    selectedPack = pack; prefs.edit().putString("icon_pack", pack).apply()
-                                    packStatus = "নির্বাচিত: $pack (এই বিল্ডে pack app শনাক্ত করা হয়েছে; পূর্ণ appfilter mapping পরবর্তী ধাপ)"
-                                }, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(pack, color = Color.White, modifier = Modifier.weight(1f), fontSize = 11.sp)
-                                    RadioButton(selected = selectedPack == pack, onClick = {
-                                        selectedPack = pack; prefs.edit().putString("icon_pack", pack).apply()
-                                        packStatus = "নির্বাচিত: $pack (পরবর্তী ধাপে appfilter mapping)"
-                                    })
+                        }
+                        Text("CHOOSE YOUR DESIGN LANGUAGE", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                        launcherThemes.forEachIndexed { index, item ->
+                            Surface(color = if (selectedTheme == index) item.accent.copy(alpha = .14f) else Color.White.copy(alpha = .04f), shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(if (selectedTheme == index) 1.dp else .5.dp, item.accent.copy(alpha = .5f)), modifier = Modifier.fillMaxWidth().clickable { selectedTheme = index; prefs.edit().putInt("theme", index).apply() }) {
+                                Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(30.dp).background(Brush.linearGradient(item.colors), RoundedCornerShape(9.dp)))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontFamily = item.font)
+                                        Text(item.subtitle, color = item.muted, fontSize = 8.sp)
+                                    }
+                                    if (selectedTheme == index) Icon(Icons.Default.AutoAwesome, null, tint = item.accent)
                                 }
                             }
                         }
-                    },
-                    confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } }
-                )
+                        Divider(color = Color.White.copy(alpha = .15f))
+                        Text("App icon size: ${iconSize}dp", color = Color.White)
+                        Slider(value = iconSize.toFloat(), onValueChange = { iconSize = it.toInt() }, valueRange = 42f..76f, onValueChangeFinished = { prefs.edit().putInt("icon_size", iconSize).apply() })
+                        Text("ICON PACKS", color = theme.accent, fontWeight = FontWeight.Bold)
+                        Text(packStatus, color = theme.muted, fontSize = 11.sp)
+                        installedIconPacks.forEach { pack ->
+                            Row(Modifier.fillMaxWidth().clickable { selectedPack = pack; prefs.edit().putString("icon_pack", pack).apply(); packStatus = "নির্বাচিত: $pack — appfilter mapping এখনো যুক্ত হয়নি" }, verticalAlignment = Alignment.CenterVertically) {
+                                Text(pack, color = Color.White, modifier = Modifier.weight(1f), fontSize = 10.sp)
+                                RadioButton(selected = selectedPack == pack, onClick = { selectedPack = pack; prefs.edit().putString("icon_pack", pack).apply(); packStatus = "নির্বাচিত: $pack — appfilter mapping এখনো যুক্ত হয়নি" })
+                            }
+                        }
+                    }
+                }, confirmButton = { TextButton(onClick = { showSettings = false }) { Text("DONE", color = theme.accent) } })
             }
         }
     }
@@ -253,38 +273,23 @@ private fun LauncherHome() {
 @Composable
 private fun AppIcon(app: AppEntry, customUri: String?, size: Int) {
     val context = LocalContext.current
-    val bitmap = remember(customUri) {
-        if (customUri != null) runCatching {
-            context.contentResolver.openInputStream(android.net.Uri.parse(customUri))?.use { BitmapFactory.decodeStream(it) }
-        }.getOrNull() else null
-    }
-    if (bitmap != null) {
-        Image(bitmap.asImageBitmap(), contentDescription = app.label, modifier = Modifier.size(size.dp).background(Color.White.copy(alpha = .10f), RoundedCornerShape(16.dp)))
-    } else {
+    val bitmap = remember(customUri) { if (customUri != null) runCatching { context.contentResolver.openInputStream(android.net.Uri.parse(customUri))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() else null }
+    if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = app.label, modifier = Modifier.size(size.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .10f)))
+    else {
         val drawable = remember(app.packageName) { runCatching { context.packageManager.getApplicationIcon(app.packageName) }.getOrNull() }
         if (drawable != null) Image(drawable.toBitmap().asImageBitmap(), contentDescription = app.label, modifier = Modifier.size(size.dp))
-        else Box(Modifier.size(size.dp).background(Color.White.copy(alpha = .10f), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-            Text(app.label.take(1), color = Color(0xFF9DE7FF), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        }
+        else Box(Modifier.size(size.dp).background(Color.White.copy(alpha = .10f), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) { Text(app.label.take(1), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
     }
 }
 
-private fun startListening(
-    context: android.content.Context,
-    onText: (String) -> Unit,
-    onListening: (Boolean) -> Unit,
-    onFinal: (String) -> Unit
-) {
-    if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-        onText("এই ডিভাইসে Speech Recognition service নেই।")
-        return
-    }
+private fun startListening(context: android.content.Context, onText: (String) -> Unit, onListening: (Boolean) -> Unit, onFinal: (String) -> Unit) {
+    if (!SpeechRecognizer.isRecognitionAvailable(context)) { onText("এই ডিভাইসে Speech Recognition service নেই।"); return }
     val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
     recognizer.setRecognitionListener(object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) { onListening(true); onText("এখন বলুন…") }
-        override fun onBeginningOfSpeech() { }
-        override fun onRmsChanged(rmsdB: Float) { }
-        override fun onBufferReceived(buffer: ByteArray?) { }
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() { onListening(false); onText("আপনার কথা বুঝতে চেষ্টা করছি…") }
         override fun onError(error: Int) { onListening(false); onText("ভয়েস পাওয়া যায়নি। আবার চেষ্টা করুন।"); recognizer.destroy() }
         override fun onResults(results: Bundle?) {
@@ -293,10 +298,8 @@ private fun startListening(
             if (phrase.isNotBlank()) onFinal(phrase) else onText("কথাটি বুঝতে পারিনি।")
             Handler(Looper.getMainLooper()).postDelayed({ recognizer.destroy() }, 700)
         }
-        override fun onPartialResults(partialResults: Bundle?) {
-            partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onText)
-        }
-        override fun onEvent(eventType: Int, params: Bundle?) { }
+        override fun onPartialResults(partialResults: Bundle?) { partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onText) }
+        override fun onEvent(eventType: Int, params: Bundle?) {}
     })
     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -310,11 +313,11 @@ private fun startListening(
 private fun localAssistantReply(command: String): String {
     val q = command.lowercase(Locale.ROOT)
     return when {
-        listOf("সময়", "time", "কটা বাজে").any { q.contains(it) } ->
-            "এখন সময় ${SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())}"
-        listOf("তারিখ", "date", "আজ কত").any { q.contains(it) } ->
-            "আজ ${SimpleDateFormat("dd MMMM yyyy", Locale.getDefault()).format(Date())}"
+        listOf("সময়", "time", "কটা বাজে").any { q.contains(it) } -> "এখন সময় ${SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())}"
+        listOf("তারিখ", "date", "আজ কত").any { q.contains(it) } -> "আজ ${SimpleDateFormat("dd MMMM yyyy", Locale.getDefault()).format(Date())}"
         listOf("সেটিং", "settings").any { q.contains(it) } -> "Launcher Settings খুলতে উপরের সেটিংস আইকনে চাপ দিন।"
         else -> "আমি আপনার কথা শুনেছি: $command। এখন আমি অ্যাপ খোলা, সময় ও তারিখ জানার মতো স্থানীয় কমান্ড বুঝতে পারি।"
     }
 }
+
+private fun Color.toArgbCompat(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
