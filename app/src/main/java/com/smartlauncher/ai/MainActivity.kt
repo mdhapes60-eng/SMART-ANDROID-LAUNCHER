@@ -148,7 +148,7 @@ private fun LauncherHome() {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = theme.accent, secondary = theme.muted)) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = theme.accent, secondary = theme.muted, background = theme.colors.first(), surface = cardColor, onSurface = themeText, onBackground = themeText)) {
         Box(Modifier.fillMaxSize().background(background)) {
             if (theme.layout == "galaxy") {
                 Box(Modifier.align(Alignment.TopEnd).size(240.dp).background(Brush.radialGradient(listOf(theme.accent.copy(alpha = .23f), Color.Transparent)), CircleShape))
@@ -173,7 +173,7 @@ private fun LauncherHome() {
                     Text("A MORE REFINED HOME", color = theme.muted, fontSize = 9.sp, letterSpacing = 3.sp)
                 } else {
                     Text(SimpleDateFormat("EEEE, dd MMMM", Locale.getDefault()).format(Date()), color = theme.muted, fontFamily = theme.font)
-                    Text(SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date()), color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Light, fontFamily = theme.font)
+                    Text(SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date()), color = themeText, fontSize = 54.sp, fontWeight = FontWeight.Light, fontFamily = theme.font)
                     Text(when (theme.layout) { "cyber" -> "SYSTEM ONLINE • AI INTERFACE"; "glass" -> "A CLEARER WAY TO CONNECT"; else -> "EXPLORE YOUR UNIVERSE" }, color = theme.accent, fontSize = 9.sp, letterSpacing = 2.sp, fontFamily = theme.font)
                 }
 
@@ -193,12 +193,12 @@ private fun LauncherHome() {
                                 })
                             } else permissionRequest.launch(Manifest.permission.RECORD_AUDIO)
                         }, contentAlignment = Alignment.Center
-                ) { Icon(Icons.Default.Mic, "Voice Assistant", tint = Color.White, modifier = Modifier.size(38.dp)) }
+                ) { Icon(Icons.Default.Mic, "Voice Assistant", tint = themeText, modifier = Modifier.size(38.dp)) }
                 Text("TAP TO TALK • PRIVATE VOICE UI", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.3.sp)
                 Spacer(Modifier.height(18.dp))
 
                 Surface(color = cardColor, shape = RoundedCornerShape(theme.radius.dp), border = androidx.compose.foundation.BorderStroke(1.dp, theme.accent.copy(alpha = .22f)), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Search apps…", color = theme.muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = theme.accent) }, singleLine = true, shape = RoundedCornerShape(theme.radius.dp), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = theme.accent, unfocusedBorderColor = Color.Transparent, cursorColor = theme.accent))
+                    OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Search apps…", color = theme.muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = theme.accent) }, singleLine = true, shape = RoundedCornerShape(theme.radius.dp), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = themeText, unfocusedTextColor = themeText, focusedBorderColor = theme.accent, unfocusedBorderColor = Color.Transparent, cursorColor = theme.accent))
                 }
                 Spacer(Modifier.height(14.dp))
                 Surface(color = cardColor, shape = RoundedCornerShape(theme.radius.dp), border = androidx.compose.foundation.BorderStroke(1.dp, theme.accent.copy(alpha = .16f)), modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -211,10 +211,10 @@ private fun LauncherHome() {
                         val visible = if (drawer || query.isNotBlank()) filtered else filtered.take(if (theme.layout == "luxury") 6 else 8)
                         LazyVerticalGrid(columns = GridCells.Fixed(if (theme.layout == "luxury") 3 else 4), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(visible, key = { it.packageName }) { app ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { context.packageManager.getLaunchIntentForPackage(app.packageName)?.let(context::startActivity) }.padding(4.dp)) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { context.packageManager.getLaunchIntentForPackage(app.packageName)?.let(context::startActivity) }.background(tileColor, RoundedCornerShape(if (theme.layout == "glass") 22.dp else if (theme.layout == "cyber") 10.dp else theme.radius.dp)).border(0.6.dp, theme.accent.copy(alpha = .13f), RoundedCornerShape(if (theme.layout == "glass") 22.dp else if (theme.layout == "cyber") 10.dp else theme.radius.dp)).padding(7.dp)) {
                                     AppIcon(app, customIcons[app.packageName], selectedPack, iconSize, theme)
                                     Spacer(Modifier.height(5.dp))
-                                    Text(app.label, color = themeText, fontSize = if (theme.layout == "luxury") 10.sp else 10.sp, maxLines = 1, fontFamily = theme.font, fontWeight = if (theme.layout == "cyber") FontWeight.Medium else FontWeight.Normal)
+                                    Text(app.label, color = themeText, fontSize = if (theme.layout == "luxury") 9.sp else 10.sp, maxLines = 1, fontFamily = theme.font, fontWeight = if (theme.layout == "cyber") FontWeight.Medium else FontWeight.Normal)
                                     if (drawer) Text("EDIT ICON", color = theme.accent, fontSize = 8.sp, modifier = Modifier.clickable { prefs.edit().putString("editing_package", app.packageName).apply(); pickIcon.launch(arrayOf("image/*")) })
                                 }
                             }
@@ -228,7 +228,7 @@ private fun LauncherHome() {
             if (voiceDialog) {
                 AlertDialog(onDismissRequest = { voiceDialog = false }, containerColor = theme.colors.first(), title = { Text("VOICE ASSISTANT", color = theme.accent, fontFamily = theme.font) }, text = { Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Mic, null, tint = theme.accent, modifier = Modifier.size(42.dp))
-                    Text(if (listening) "এখন বলুন…" else voiceText, color = Color.White)
+                    Text(if (listening) "এখন বলুন…" else voiceText, color = themeText, fontFamily = theme.font)
                     Text(voiceText, color = theme.muted, fontSize = 12.sp)
                 } }, confirmButton = { TextButton(onClick = { voiceDialog = false }) { Text("CLOSE", color = theme.accent) } })
             }
@@ -240,7 +240,7 @@ private fun LauncherHome() {
                             Icon(Icons.Default.AutoAwesome, null, tint = theme.accent)
                             Spacer(Modifier.width(8.dp))
                             Column {
-                                Text("Adaptive Style Engine", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Adaptive Style Engine", color = themeText, fontWeight = FontWeight.Bold)
                                 Text("সময় ও পছন্দ অনুযায়ী থিম সাজেস্ট করে", color = theme.muted, fontSize = 10.sp)
                             }
                         }
@@ -251,14 +251,14 @@ private fun LauncherHome() {
                                     Box(Modifier.size(30.dp).background(Brush.linearGradient(item.colors), RoundedCornerShape(9.dp)))
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontFamily = item.font)
+                                        Text(item.name, color = themeText, fontWeight = FontWeight.SemiBold, fontFamily = item.font)
                                         Text(item.subtitle, color = item.muted, fontSize = 8.sp)
                                     }
                                     if (selectedTheme == index) Icon(Icons.Default.AutoAwesome, null, tint = item.accent)
                                 }
                             }
                         }
-                        Divider(color = Color.White.copy(alpha = .15f))
+                        Divider(color = theme.accent.copy(alpha = .24f))
                         Text("App icon size: ${iconSize}dp", color = themeText)
                         Slider(value = iconSize.toFloat(), onValueChange = { iconSize = it.toInt() }, valueRange = 42f..76f, onValueChangeFinished = { prefs.edit().putInt("icon_size", iconSize).apply() })
                         Text("ICON PACKS • LIVE MAPPING", color = theme.accent, fontWeight = FontWeight.Bold)
