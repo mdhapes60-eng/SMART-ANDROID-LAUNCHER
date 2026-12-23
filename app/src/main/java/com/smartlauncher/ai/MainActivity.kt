@@ -1,5 +1,6 @@
 package com.smartlauncher.ai
 
+import androidx.compose.foundation.verticalScroll
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
