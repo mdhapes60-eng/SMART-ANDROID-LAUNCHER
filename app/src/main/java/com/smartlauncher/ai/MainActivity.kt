@@ -4,6 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.ComponentName
+import android.graphics.drawable.Drawable
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.Handler
@@ -51,7 +55,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private data class AppEntry(val label: String, val packageName: String)
+private data class AppEntry(val label: String, val packageName: String, val activityName: String)
 private data class LauncherTheme(
     val name: String,
     val subtitle: String,
@@ -103,7 +107,7 @@ private fun LauncherHome() {
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         apps = pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL).mapNotNull { item ->
             val label = item.loadLabel(pm)?.toString() ?: return@mapNotNull null
-            AppEntry(label, item.activityInfo.packageName)
+            AppEntry(label, item.activityInfo.packageName, item.activityInfo.name)
         }.distinctBy { it.packageName }.sortedBy { it.label.lowercase(Locale.getDefault()) }
         installedIconPacks = listOf("org.adw.launcher.THEMES", "com.novalauncher.THEME")
             .flatMap { action -> pm.queryIntentActivities(Intent(action), PackageManager.MATCH_ALL).map { it.activityInfo.packageName } }.distinct()
@@ -130,7 +134,9 @@ private fun LauncherHome() {
 
     val theme = launcherThemes[selectedTheme]
     val isGlass = theme.layout == "glass"
-    val cardColor = if (isGlass) Color.White.copy(alpha = .13f) else Color.Black.copy(alpha = if (theme.layout == "luxury") .32f else .22f)
+    val cardColor = when (theme.layout) { "glass" -> Color(0xFFDAF4FF).copy(alpha = .16f); "luxury" -> Color(0xFFB99A60).copy(alpha = .10f); "cyber" -> Color(0xFF36DFFF).copy(alpha = .09f); else -> Color(0xFF9D72FF).copy(alpha = .12f) }
+    val tileColor = when (theme.layout) { "glass" -> Color(0xFFBDEBFF).copy(alpha = .13f); "luxury" -> Color(0xFFD6B875).copy(alpha = .09f); "cyber" -> Color(0xFF4DEBFF).copy(alpha = .10f); else -> Color(0xFFB58BFF).copy(alpha = .12f) }
+    val themeText = when (theme.layout) { "luxury" -> Color(0xFFF2E5C9); "glass" -> Color(0xFFF0FAFF); else -> Color(0xFFF7F5FF) }
     val background = Brush.linearGradient(theme.colors)
 
     SideEffect {
@@ -206,9 +212,9 @@ private fun LauncherHome() {
                         LazyVerticalGrid(columns = GridCells.Fixed(if (theme.layout == "luxury") 3 else 4), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(visible, key = { it.packageName }) { app ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { context.packageManager.getLaunchIntentForPackage(app.packageName)?.let(context::startActivity) }.padding(4.dp)) {
-                                    AppIcon(app, customIcons[app.packageName], iconSize)
+                                    AppIcon(app, customIcons[app.packageName], selectedPack, iconSize, theme)
                                     Spacer(Modifier.height(5.dp))
-                                    Text(app.label, color = Color.White, fontSize = 10.sp, maxLines = 1, fontFamily = theme.font)
+                                    Text(app.label, color = themeText, fontSize = if (theme.layout == "luxury") 10.sp else 10.sp, maxLines = 1, fontFamily = theme.font, fontWeight = if (theme.layout == "cyber") FontWeight.Medium else FontWeight.Normal)
                                     if (drawer) Text("EDIT ICON", color = theme.accent, fontSize = 8.sp, modifier = Modifier.clickable { prefs.edit().putString("editing_package", app.packageName).apply(); pickIcon.launch(arrayOf("image/*")) })
                                 }
                             }
@@ -240,7 +246,7 @@ private fun LauncherHome() {
                         }
                         Text("CHOOSE YOUR DESIGN LANGUAGE", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.sp)
                         launcherThemes.forEachIndexed { index, item ->
-                            Surface(color = if (selectedTheme == index) item.accent.copy(alpha = .14f) else Color.White.copy(alpha = .04f), shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(if (selectedTheme == index) 1.dp else .5.dp, item.accent.copy(alpha = .5f)), modifier = Modifier.fillMaxWidth().clickable { selectedTheme = index; prefs.edit().putInt("theme", index).apply() }) {
+                            Surface(color = if (selectedTheme == index) item.accent.copy(alpha = .16f) else item.colors.last().copy(alpha = .34f), shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(if (selectedTheme == index) 1.dp else .5.dp, item.accent.copy(alpha = .5f)), modifier = Modifier.fillMaxWidth().clickable { selectedTheme = index; prefs.edit().putInt("theme", index).apply() }) {
                                 Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(30.dp).background(Brush.linearGradient(item.colors), RoundedCornerShape(9.dp)))
                                     Spacer(Modifier.width(10.dp))
@@ -253,13 +259,13 @@ private fun LauncherHome() {
                             }
                         }
                         Divider(color = Color.White.copy(alpha = .15f))
-                        Text("App icon size: ${iconSize}dp", color = Color.White)
+                        Text("App icon size: ${iconSize}dp", color = themeText)
                         Slider(value = iconSize.toFloat(), onValueChange = { iconSize = it.toInt() }, valueRange = 42f..76f, onValueChangeFinished = { prefs.edit().putInt("icon_size", iconSize).apply() })
-                        Text("ICON PACKS", color = theme.accent, fontWeight = FontWeight.Bold)
+                        Text("ICON PACKS • LIVE MAPPING", color = theme.accent, fontWeight = FontWeight.Bold)
                         Text(packStatus, color = theme.muted, fontSize = 11.sp)
                         installedIconPacks.forEach { pack ->
-                            Row(Modifier.fillMaxWidth().clickable { selectedPack = pack; prefs.edit().putString("icon_pack", pack).apply(); packStatus = "নির্বাচিত: $pack — appfilter mapping এখনো যুক্ত হয়নি" }, verticalAlignment = Alignment.CenterVertically) {
-                                Text(pack, color = Color.White, modifier = Modifier.weight(1f), fontSize = 10.sp)
+                            Row(Modifier.fillMaxWidth().clickable { selectedPack = pack; prefs.edit().putString("icon_pack", pack).apply(); packStatus = "সক্রিয়: $pack — সমর্থিত appfilter আইকন প্রয়োগ হবে" }, verticalAlignment = Alignment.CenterVertically) {
+                                Text(pack.substringAfterLast('.'), color = themeText, modifier = Modifier.weight(1f), fontSize = 10.sp)
                                 RadioButton(selected = selectedPack == pack, onClick = { selectedPack = pack; prefs.edit().putString("icon_pack", pack).apply(); packStatus = "নির্বাচিত: $pack — appfilter mapping এখনো যুক্ত হয়নি" })
                             }
                         }
@@ -271,15 +277,86 @@ private fun LauncherHome() {
 }
 
 @Composable
-private fun AppIcon(app: AppEntry, customUri: String?, size: Int) {
+private fun AppIcon(app: AppEntry, customUri: String?, packName: String, size: Int, theme: LauncherTheme) {
     val context = LocalContext.current
-    val bitmap = remember(customUri) { if (customUri != null) runCatching { context.contentResolver.openInputStream(android.net.Uri.parse(customUri))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() else null }
-    if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = app.label, modifier = Modifier.size(size.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .10f)))
-    else {
-        val drawable = remember(app.packageName) { runCatching { context.packageManager.getApplicationIcon(app.packageName) }.getOrNull() }
-        if (drawable != null) Image(drawable.toBitmap().asImageBitmap(), contentDescription = app.label, modifier = Modifier.size(size.dp))
-        else Box(Modifier.size(size.dp).background(Color.White.copy(alpha = .10f), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) { Text(app.label.take(1), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+    val shape = when (theme.layout) {
+        "cyber" -> RoundedCornerShape(9.dp)
+        "luxury" -> RoundedCornerShape(13.dp)
+        "glass" -> CircleShape
+        else -> RoundedCornerShape(18.dp)
     }
+    val bitmap = remember(customUri) { if (customUri != null) runCatching { context.contentResolver.openInputStream(android.net.Uri.parse(customUri))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() else null }
+    val drawable = remember(app.packageName, app.activityName, packName) {
+        if (packName.isNotBlank()) loadIconPackDrawable(context, packName, app)
+            ?: runCatching { context.packageManager.getApplicationIcon(app.packageName) }.getOrNull()
+        else runCatching { context.packageManager.getApplicationIcon(app.packageName) }.getOrNull()
+    }
+    Box(Modifier.size(size.dp).clip(shape).background(theme.accent.copy(alpha = if (theme.layout == "glass") .12f else .07f)).border(0.7.dp, theme.accent.copy(alpha = .20f), shape), contentAlignment = Alignment.Center) {
+        when {
+            bitmap != null -> Image(bitmap.asImageBitmap(), contentDescription = app.label, modifier = Modifier.fillMaxSize().padding(3.dp).clip(shape))
+            drawable != null -> Image(drawable.toBitmap().asImageBitmap(), contentDescription = app.label, modifier = Modifier.fillMaxSize().padding(if (theme.layout == "luxury") 5.dp else 2.dp).clip(shape))
+            else -> Text(app.label.take(1), color = theme.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = theme.font)
+        }
+    }
+}
+
+private fun loadIconPackDrawable(context: android.content.Context, packName: String, app: AppEntry): Drawable? {
+    return runCatching {
+        val pm = context.packageManager
+        val packResources = pm.getResourcesForApplication(packName)
+        val packContext = context.createPackageContext(packName, android.content.Context.CONTEXT_IGNORE_SECURITY)
+        val candidates = listOf("assets/appfilter.xml", "res/xml/appfilter.xml", "appfilter.xml")
+        var stream: java.io.InputStream? = null
+        for (candidate in candidates) {
+            stream = runCatching { packContext.assets.open(candidate) }.getOrNull()
+            if (stream != null) break
+        }
+        if (stream == null) {
+            val xmlId = packResources.getIdentifier("appfilter", "xml", packName)
+            if (xmlId != 0) stream = packResources.getXml(xmlId).let { parser ->
+                val output = java.io.ByteArrayOutputStream()
+                val serializer = android.util.Xml.newSerializer()
+                serializer.setOutput(output, "UTF-8")
+                var event = parser.eventType
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    when (event) {
+                        XmlPullParser.START_DOCUMENT -> serializer.startDocument("UTF-8", true)
+                        XmlPullParser.START_TAG -> {
+                            serializer.startTag(parser.namespace, parser.name)
+                            for (i in 0 until parser.attributeCount) serializer.attribute(parser.getAttributeNamespace(i), parser.getAttributeName(i), parser.getAttributeValue(i))
+                        }
+                        XmlPullParser.END_TAG -> serializer.endTag(parser.namespace, parser.name)
+                        XmlPullParser.TEXT -> serializer.text(parser.text)
+                    }
+                    event = parser.next()
+                }
+                serializer.endDocument()
+                output.toByteArray().inputStream()
+            }
+        }
+        val input = stream ?: return@runCatching null
+        var drawableName: String? = null
+        input.use { source ->
+            val parser = Xml.newPullParser()
+            parser.setInput(source, "UTF-8")
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT && drawableName == null) {
+                if (event == XmlPullParser.START_TAG && parser.name == "item") {
+                    val component = parser.getAttributeValue(null, "component").orEmpty()
+                    val expected = ComponentName(app.packageName, app.activityName).flattenToString()
+                    val legacyExpected = "ComponentInfo{$expected}"
+                    if (component == expected || component == legacyExpected || component.contains(app.packageName + "/" + app.activityName)) {
+                        drawableName = parser.getAttributeValue(null, "drawable")
+                    }
+                }
+                event = parser.next()
+            }
+        }
+        val name = drawableName ?: return@runCatching null
+        val id = packResources.getIdentifier(name, "drawable", packName).takeIf { it != 0 }
+            ?: packResources.getIdentifier(name, "mipmap", packName)
+        if (id == 0) null else packResources.getDrawable(id, null)
+    }.getOrNull()
 }
 
 private fun startListening(context: android.content.Context, onText: (String) -> Unit, onListening: (Boolean) -> Unit, onFinal: (String) -> Unit) {
