@@ -10,6 +10,8 @@ import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
@@ -24,6 +26,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -37,10 +47,12 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -101,6 +113,15 @@ private fun LauncherHome() {
     var installedIconPacks by remember { mutableStateOf(emptyList<String>()) }
     var selectedPack by remember { mutableStateOf(prefs.getString("icon_pack", "") ?: "") }
     var packStatus by remember { mutableStateOf("কোনো Icon Pack নির্বাচন করা হয়নি") }
+    var ambientEnabled by remember { mutableStateOf(prefs.getBoolean("ambient", false)) }
+    var focusMode by remember { mutableStateOf(prefs.getBoolean("focus", false)) }
+    var wallpaperUri by remember { mutableStateOf(prefs.getString("wallpaper_uri", null)) }
+    var wallpaperAccent by remember { mutableIntStateOf(prefs.getInt("wallpaper_accent", 0)) }
+    var minutePulse by remember { mutableIntStateOf(0) }
+    val powerManager = remember { context.getSystemService(PowerManager::class.java) }
+    val batteryManager = remember { context.getSystemService(BatteryManager::class.java) }
+    val batteryPercent = remember(minutePulse) { batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100 }
+    val lowPower = (powerManager?.isPowerSaveMode == true) || batteryPercent <= 20
 
     LaunchedEffect(Unit) {
         val pm = context.packageManager
@@ -122,6 +143,17 @@ private fun LauncherHome() {
             else voiceText = localAssistantReply(phrase)
         }) else voiceText = "ভয়েস সার্চের জন্য Microphone permission প্রয়োজন।"
     }
+    val pickWallpaper = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            wallpaperUri = uri.toString()
+            val sampled = runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it)?.scale(1, 1)?.getPixel(0, 0) } }.getOrNull()
+            if (sampled != null) {
+                wallpaperAccent = sampled
+                prefs.edit().putString("wallpaper_uri", uri.toString()).putInt("wallpaper_accent", sampled).apply()
+            }
+        }
+    }
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -132,12 +164,27 @@ private fun LauncherHome() {
         }
     }
 
-    val theme = launcherThemes[selectedTheme]
+    LaunchedEffect(ambientEnabled) {
+        while (ambientEnabled) { minutePulse++; delay(60_000) }
+    }
+    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    val ambientThemeIndex = when (hour) { in 5..10 -> 2; in 11..16 -> 0; in 17..20 -> 3; else -> 1 }
+    val activeThemeIndex = if (ambientEnabled) ambientThemeIndex else selectedTheme
+    val baseTheme = launcherThemes[activeThemeIndex]
+    val theme = if (wallpaperAccent != 0) baseTheme.copy(accent = Color(wallpaperAccent), muted = Color(wallpaperAccent).copy(alpha = .72f)) else baseTheme
+    val themeBg = wallpaperUri?.let { uri -> remember(uri) { runCatching { context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() } }
+    val wallpaperBrush = themeBg?.let { bitmap ->
+        val sample = bitmap.scale(1, 1).getPixel(0, 0)
+        Brush.linearGradient(listOf(Color(sample).copy(alpha = .90f), theme.colors.last()))
+    }
     val isGlass = theme.layout == "glass"
     val cardColor = when (theme.layout) { "glass" -> Color(0xFFDAF4FF).copy(alpha = .16f); "luxury" -> Color(0xFFB99A60).copy(alpha = .10f); "cyber" -> Color(0xFF36DFFF).copy(alpha = .09f); else -> Color(0xFF9D72FF).copy(alpha = .12f) }
     val tileColor = when (theme.layout) { "glass" -> Color(0xFFBDEBFF).copy(alpha = .13f); "luxury" -> Color(0xFFD6B875).copy(alpha = .09f); "cyber" -> Color(0xFF4DEBFF).copy(alpha = .10f); else -> Color(0xFFB58BFF).copy(alpha = .12f) }
-    val themeText = when (theme.layout) { "luxury" -> Color(0xFFF2E5C9); "glass" -> Color(0xFFF0FAFF); else -> Color(0xFFF7F5FF) }
-    val background = Brush.linearGradient(theme.colors)
+    val suggestedText = when (theme.layout) { "luxury" -> Color(0xFFF2E5C9); "glass" -> Color(0xFFF0FAFF); else -> Color(0xFFF7F5FF) }
+    val themeText = if (theme.colors.first().luminance() > .48f) Color(0xFF10131A) else suggestedText
+    val background = wallpaperBrush ?: Brush.linearGradient(theme.colors)
+    val motion = rememberInfiniteTransition(label = "battery-aware-motion")
+    val micPulse by motion.animateFloat(initialValue = 1f, targetValue = if (lowPower) 1f else 1.07f, animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "mic-pulse")
 
     SideEffect {
         activity?.window?.let { window ->
@@ -149,7 +196,16 @@ private fun LauncherHome() {
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = theme.accent, secondary = theme.muted, background = theme.colors.first(), surface = cardColor, onSurface = themeText, onBackground = themeText)) {
-        Box(Modifier.fillMaxSize().background(background)) {
+        Box(Modifier.fillMaxSize().background(background).pointerInput(focusMode, drawer) {
+            var dx = 0f
+            var dy = 0f
+            detectDragGestures(onDragEnd = {
+                if (kotlin.math.abs(dx) > 70f && kotlin.math.abs(dx) > kotlin.math.abs(dy)) drawer = dx < 0f
+                else if (dy < -90f) voiceDialog = true
+                else if (dy > 90f) showSettings = true
+                dx = 0f; dy = 0f
+            }) { change, drag -> change.consume(); dx += drag.x; dy += drag.y }
+        }) {
             if (theme.layout == "galaxy") {
                 Box(Modifier.align(Alignment.TopEnd).size(240.dp).background(Brush.radialGradient(listOf(theme.accent.copy(alpha = .23f), Color.Transparent)), CircleShape))
                 Box(Modifier.align(Alignment.BottomStart).size(210.dp).background(Brush.radialGradient(listOf(Color(0xFF4B3BFF).copy(alpha = .20f), Color.Transparent)), CircleShape))
@@ -179,7 +235,7 @@ private fun LauncherHome() {
 
                 Spacer(Modifier.height(18.dp))
                 Box(
-                    Modifier.size(if (theme.layout == "cyber") 126.dp else 104.dp)
+                    Modifier.size((if (theme.layout == "cyber") 126.dp else 104.dp) * micPulse)
                         .background(Brush.radialGradient(listOf(theme.accent.copy(alpha = .95f), theme.accent.copy(alpha = .20f), Color.Transparent)), CircleShape)
                         .border(1.dp, theme.accent.copy(alpha = .55f), CircleShape)
                         .clickable {
@@ -194,7 +250,7 @@ private fun LauncherHome() {
                             } else permissionRequest.launch(Manifest.permission.RECORD_AUDIO)
                         }, contentAlignment = Alignment.Center
                 ) { Icon(Icons.Default.Mic, "Voice Assistant", tint = themeText, modifier = Modifier.size(38.dp)) }
-                Text("TAP TO TALK • PRIVATE VOICE UI", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.3.sp)
+                Text(if (focusMode) "FOCUS MODE • DISTRACTIONS REDUCED" else "TAP TO TALK • PRIVATE VOICE UI", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.3.sp)
                 Spacer(Modifier.height(18.dp))
 
                 Surface(color = cardColor, shape = RoundedCornerShape(theme.radius.dp), border = androidx.compose.foundation.BorderStroke(1.dp, theme.accent.copy(alpha = .22f)), modifier = Modifier.fillMaxWidth()) {
@@ -208,7 +264,7 @@ private fun LauncherHome() {
                             TextButton(onClick = { drawer = !drawer }) { Text(if (drawer) "HOME" else "ALL APPS", color = theme.accent, fontFamily = theme.font) }
                         }
                         val filtered = apps.filter { it.label.contains(query, true) }
-                        val visible = if (drawer || query.isNotBlank()) filtered else filtered.take(if (theme.layout == "luxury") 6 else 8)
+                        val visible = if (drawer || query.isNotBlank()) filtered else filtered.take(if (focusMode) 6 else if (theme.layout == "luxury") 6 else 8)
                         LazyVerticalGrid(columns = GridCells.Fixed(if (theme.layout == "luxury") 3 else 4), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(visible, key = { it.packageName }) { app ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { context.packageManager.getLaunchIntentForPackage(app.packageName)?.let(context::startActivity) }.background(tileColor, RoundedCornerShape(if (theme.layout == "glass") 22.dp else if (theme.layout == "cyber") 10.dp else theme.radius.dp)).border(0.6.dp, theme.accent.copy(alpha = .13f), RoundedCornerShape(if (theme.layout == "glass") 22.dp else if (theme.layout == "cyber") 10.dp else theme.radius.dp)).padding(7.dp)) {
@@ -244,6 +300,26 @@ private fun LauncherHome() {
                                 Text("সময় ও পছন্দ অনুযায়ী থিম সাজেস্ট করে", color = theme.muted, fontSize = 10.sp)
                             }
                         }
+                        Text("SMART AMBIENT THEME", color = theme.accent, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("সময় অনুযায়ী থিম বদলাবে", color = theme.muted, modifier = Modifier.weight(1f), fontSize = 11.sp)
+                            Switch(checked = ambientEnabled, onCheckedChange = { ambientEnabled = it; prefs.edit().putBoolean("ambient", it).apply() })
+                        }
+                        Text("WALLPAPER COLOR INTELLIGENCE", color = theme.accent, fontWeight = FontWeight.Bold)
+                        Text("ওয়ালপেপারের রং থেকে অ্যাকসেন্ট প্যালেট তৈরি", color = theme.muted, fontSize = 10.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { pickWallpaper.launch(arrayOf("image/*")) }) { Text("CHOOSE WALLPAPER", color = theme.accent) }
+                            TextButton(onClick = { wallpaperUri = null; wallpaperAccent = 0; prefs.edit().remove("wallpaper_uri").remove("wallpaper_accent").apply() }) { Text("RESET", color = theme.muted) }
+                        }
+                        Text("FOCUS MODE", color = theme.accent, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("কম অ্যাপ, কম বিভ্রান্তি", color = theme.muted, modifier = Modifier.weight(1f), fontSize = 11.sp)
+                            Switch(checked = focusMode, onCheckedChange = { focusMode = it; prefs.edit().putBoolean("focus", it).apply() })
+                        }
+                        Text("ADAPTIVE CONTRAST • BATTERY-AWARE MOTION", color = theme.accent, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        Text("কনট্রাস্ট: স্বয়ংক্রিয় • ব্যাটারি: ${batteryPercent}% • ${if (lowPower) "লো-পাওয়ার অ্যানিমেশন" else "স্মুথ অ্যানিমেশন"}", color = theme.muted, fontSize = 10.sp)
+                        Text("GESTURES: ← App Drawer • ↑ Voice • ↓ Settings", color = theme.muted, fontSize = 9.sp)
+                        Divider(color = theme.accent.copy(alpha = .24f))
                         Text("CHOOSE YOUR DESIGN LANGUAGE", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.sp)
                         launcherThemes.forEachIndexed { index, item ->
                             Surface(color = if (selectedTheme == index) item.accent.copy(alpha = .16f) else item.colors.last().copy(alpha = .34f), shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(if (selectedTheme == index) 1.dp else .5.dp, item.accent.copy(alpha = .5f)), modifier = Modifier.fillMaxWidth().clickable { selectedTheme = index; prefs.edit().putInt("theme", index).apply() }) {
