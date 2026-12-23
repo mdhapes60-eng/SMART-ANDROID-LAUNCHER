@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.graphics.drawable.Drawable
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.BatteryManager
