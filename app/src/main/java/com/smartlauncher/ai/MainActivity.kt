@@ -147,7 +147,7 @@ private fun LauncherHome() {
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             wallpaperUri = uri.toString()
-            val sampled = runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it)?.scale(1, 1)?.getPixel(0, 0) } }.getOrNull()
+            val sampled = runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it)?.let { bitmap -> Bitmap.createScaledBitmap(bitmap, 1, 1, true).getPixel(0, 0) } } }.getOrNull()
             if (sampled != null) {
                 wallpaperAccent = sampled
                 prefs.edit().putString("wallpaper_uri", uri.toString()).putInt("wallpaper_accent", sampled).apply()
@@ -174,7 +174,7 @@ private fun LauncherHome() {
     val theme = if (wallpaperAccent != 0) baseTheme.copy(accent = Color(wallpaperAccent), muted = Color(wallpaperAccent).copy(alpha = .72f)) else baseTheme
     val themeBg = wallpaperUri?.let { uri -> remember(uri) { runCatching { context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() } }
     val wallpaperBrush = themeBg?.let { bitmap ->
-        val sample = bitmap.scale(1, 1).getPixel(0, 0)
+        val sample = Bitmap.createScaledBitmap(bitmap, 1, 1, true).getPixel(0, 0)
         Brush.linearGradient(listOf(Color(sample).copy(alpha = .90f), theme.colors.last()))
     }
     val isGlass = theme.layout == "glass"
